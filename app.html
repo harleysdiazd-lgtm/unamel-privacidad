@@ -2089,6 +2089,11 @@
         "live_waiting_start_sub": "Entrada: {in} • El cronómetro inicia a las {start}",
         "live_late_pill": "RETARDO • EN CURSO",
         "scan_qr_label": "Escaneo QR",
+        "scan_tag_support": "Apoyo",
+        "scan_tag_autoclose": "Auto-cierre",
+        "scan_tag_late": "Retardo",
+        "scan_tag_running": "En curso",
+        "scan_tag_no_exit": "Sin salida",
         "live_run_pill": "CÓMPUTO EN TIEMPO REAL",
         "live_run_sub": "Cómputo en curso • Entrada: {in}",
         "live_autoclose_pill": "JORNADA CERRADA (+5h AUTO)",
@@ -2326,6 +2331,11 @@
         "live_waiting_start_sub": "Check-in: {in} • Timer starts at {start}",
         "live_late_pill": "LATE • IN PROGRESS",
         "scan_qr_label": "QR Scan",
+        "scan_tag_support": "Support",
+        "scan_tag_autoclose": "Auto-close",
+        "scan_tag_late": "Late",
+        "scan_tag_running": "In progress",
+        "scan_tag_no_exit": "No exit",
         "live_run_pill": "LIVE SHIFT TRACKING",
         "live_run_sub": "Tracking live • Entry: {in}",
         "live_autoclose_pill": "SHIFT AUTO-CLOSED (+5H)",
@@ -2563,6 +2573,11 @@
         "live_waiting_start_sub": "Wejście: {in} • Licznik rusza o {start}",
         "live_late_pill": "SPÓŹNIENIE • W TOKU",
         "scan_qr_label": "Skan QR",
+        "scan_tag_support": "Wsparcie",
+        "scan_tag_autoclose": "Auto-zamknięcie",
+        "scan_tag_late": "Spóźnienie",
+        "scan_tag_running": "W toku",
+        "scan_tag_no_exit": "Brak wyjścia",
         "live_run_pill": "NALICZANIE NA ŻYWO",
         "live_run_sub": "Trwa zmiana • Wejście: {in}",
         "live_autoclose_pill": "AUTO-ZAMKNIĘCIE (+5H)",
@@ -2800,6 +2815,11 @@
         "live_waiting_start_sub": "Вхід: {in} • Таймер стартує о {start}",
         "live_late_pill": "ЗАПІЗНЕННЯ • ТРИВАЄ",
         "scan_qr_label": "QR-скан",
+        "scan_tag_support": "Підтримка",
+        "scan_tag_autoclose": "Автозакриття",
+        "scan_tag_late": "Запізнення",
+        "scan_tag_running": "Триває",
+        "scan_tag_no_exit": "Без виходу",
         "live_run_pill": "ЖИВИЙ ОБЛІК ЧАСУ",
         "live_run_sub": "Триває зміна • Вхід: {in}",
         "live_autoclose_pill": "АВТО-ЗАКРИТТЯ (+5Г)",
@@ -3037,6 +3057,11 @@
         "live_waiting_start_sub": "الدخول: {in} • يبدأ الاحتساب الساعة {start}",
         "live_late_pill": "تأخير • قيد التشغيل",
         "scan_qr_label": "مسح QR",
+        "scan_tag_support": "دعم",
+        "scan_tag_autoclose": "إغلاق تلقائي",
+        "scan_tag_late": "تأخير",
+        "scan_tag_running": "قيد التشغيل",
+        "scan_tag_no_exit": "بدون خروج",
         "live_run_pill": "احتساب مباشر الآن",
         "live_run_sub": "الوردية قيد التشغيل • الدخول: {in}",
         "live_autoclose_pill": "إغلاق تلقائي (+5 ساعات)",
@@ -3274,6 +3299,11 @@
         "live_waiting_start_sub": "Gelid: {in} • Saacaddu waxay bilaabmaysaa {start}",
         "live_late_pill": "DAAH • SOCDA",
         "scan_qr_label": "Baaritaanka QR",
+        "scan_tag_support": "Taageero",
+        "scan_tag_autoclose": "Xiritaan toos ah",
+        "scan_tag_late": "Daah",
+        "scan_tag_running": "Socda",
+        "scan_tag_no_exit": "Bixid la'aan",
         "live_run_pill": "XISAABIN TOOS AH",
         "live_run_sub": "Shaqo socota • Gelitaan: {in}",
         "live_autoclose_pill": "XIRITAAN TOOS AH (+5S)",
@@ -4611,10 +4641,16 @@
           const entryRule = resolveScanEntryRule(rec.horaEntrada, spec);
           const isTrueLate = histInfo.shiftedWeek ? (rec.status === 'RETARDO') : (rec.status === 'RETARDO' || entryRule.isLate);
 
+          const tagSupport = dict.scan_tag_support || 'Apoyo';
+          const tagAutoClose = dict.scan_tag_autoclose || 'Auto-cierre';
+          const tagLate = dict.scan_tag_late || 'Retardo';
+          const tagRunning = dict.scan_tag_running || 'En curso';
+          const tagNoExit = dict.scan_tag_no_exit || 'Sin salida';
+
           let hTrab = 0.0;
           let effMins = 0;
           let pillText = '0.0 hrs';
-          let stLabel = scanLabelBase + (isHyphen ? ' · Apoyo' : '');
+          let stLabel = scanLabelBase + (isHyphen ? (' · ' + tagSupport) : '');
           let estadoDia = 'NORMAL';
 
           if (rec.horaSalida && rec.horaSalida.trim().length > 0) {
@@ -4623,9 +4659,9 @@
             effMins = res.effectiveMins;
             pillText = res.label;
             if (rec.status === 'SALIDA_AUTOMATICA') {
-              stLabel = scanLabelBase + ' · Auto-cierre';
+              stLabel = scanLabelBase + ' · ' + tagAutoClose;
             } else if (isTrueLate) {
-              stLabel = scanLabelBase + ' · Retardo';
+              stLabel = scanLabelBase + ' · ' + tagLate;
             }
           } else {
             const isTodayOpen = (rec.fecha === todayYmd) || (currentUser.ultimo_acceso_doc_id && currentUser.ultimo_acceso_doc_id === rec.docId && isActiveOrTodayShift(currentUser, nowDate));
@@ -4643,10 +4679,10 @@
                 effMins = ruled.effectiveMins;
                 hTrab = ruled.hours;
                 pillText = ruled.label;
-                stLabel = isTrueLate ? (scanLabelBase + ' · Retardo (En curso)') : (scanLabelBase + ' · En curso');
+                stLabel = isTrueLate ? (scanLabelBase + ' · ' + tagLate + ' (' + tagRunning + ')') : (scanLabelBase + ' · ' + tagRunning);
               }
             } else {
-              stLabel = scanLabelBase + ' · Sin salida';
+              stLabel = scanLabelBase + ' · ' + tagNoExit;
               estadoDia = 'POR_CONFIRMAR';
             }
           }
