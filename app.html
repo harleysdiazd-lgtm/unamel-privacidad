@@ -8135,7 +8135,7 @@
       document.getElementById('login-pin').value = '';
       if (typeof switchTab === 'function') {
         const profBtn = document.querySelector('#bottom-nav .nav-item');
-        switchTab('profile', profBtn || null);
+        switchTab('shift', profBtn || null);
       }
     }
 
@@ -9227,7 +9227,8 @@
       if (btn) btn.classList.add('active');
 
       if (tabKey === 'shift' || tabKey === 'hours') {
-        syncUserTodayAttendanceLive();
+        const needScanHydrate = (tabKey === 'hours' && currentUser && !currentUser._monthScanRecords);
+        syncUserTodayAttendanceLive(needScanHydrate);
         updateLiveShiftCard();
       }
 
