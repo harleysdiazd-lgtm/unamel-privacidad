@@ -528,13 +528,11 @@
 
     .status-legend-scroll {
       display: flex;
-      gap: 8px;
-      overflow-x: auto;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
       padding-bottom: 8px;
       margin-bottom: 12px;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-      -ms-overflow-style: none;
     }
 
     .status-legend-scroll::-webkit-scrollbar {
@@ -2087,6 +2085,10 @@
         "gate_btn_done": "Jornada Completada ({out}) • Iniciar Turno de Apoyo",
         "live_wait_pill": "EN ESPERA DE TURNO",
         "live_wait_sub": "Escanee el código QR en la entrada para iniciar el cómputo oficial.",
+        "live_waiting_start_pill": "EN ESPERA DE INICIO",
+        "live_waiting_start_sub": "Entrada: {in} • El cronómetro inicia a las {start}",
+        "live_late_pill": "RETARDO • EN CURSO",
+        "scan_qr_label": "Escaneo QR",
         "live_run_pill": "CÓMPUTO EN TIEMPO REAL",
         "live_run_sub": "Cómputo en curso • Entrada: {in}",
         "live_autoclose_pill": "JORNADA CERRADA (+5h AUTO)",
@@ -2320,6 +2322,10 @@
         "gate_btn_done": "Shift Completed ({out}) • Start Support Shift",
         "live_wait_pill": "WAITING FOR SHIFT",
         "live_wait_sub": "Scan the QR code at the gate to start official tracking.",
+        "live_waiting_start_pill": "WAITING TO START",
+        "live_waiting_start_sub": "Check-in: {in} • Timer starts at {start}",
+        "live_late_pill": "LATE • IN PROGRESS",
+        "scan_qr_label": "QR Scan",
         "live_run_pill": "LIVE SHIFT TRACKING",
         "live_run_sub": "Tracking live • Entry: {in}",
         "live_autoclose_pill": "SHIFT AUTO-CLOSED (+5H)",
@@ -2553,6 +2559,10 @@
         "gate_btn_done": "Zmiana Zakończona ({out}) • Rozpocznij Wsparcie",
         "live_wait_pill": "OCZEKIWANIE NA ZMIANĘ",
         "live_wait_sub": "Zeskanuj kod QR przy wejściu, aby rozpocząć naliczanie godzin.",
+        "live_waiting_start_pill": "OCZEKIWANIE NA START",
+        "live_waiting_start_sub": "Wejście: {in} • Licznik rusza o {start}",
+        "live_late_pill": "SPÓŹNIENIE • W TOKU",
+        "scan_qr_label": "Skan QR",
         "live_run_pill": "NALICZANIE NA ŻYWO",
         "live_run_sub": "Trwa zmiana • Wejście: {in}",
         "live_autoclose_pill": "AUTO-ZAMKNIĘCIE (+5H)",
@@ -2786,6 +2796,10 @@
         "gate_btn_done": "Зміну Завершено ({out}) • Почати Підтримку",
         "live_wait_pill": "ОЧІКУВАННЯ ЗМІНИ",
         "live_wait_sub": "Скануйте QR-код на вході, щоб розпочати офіційний облік.",
+        "live_waiting_start_pill": "ОЧІКУВАННЯ ПОЧАТКУ",
+        "live_waiting_start_sub": "Вхід: {in} • Таймер стартує о {start}",
+        "live_late_pill": "ЗАПІЗНЕННЯ • ТРИВАЄ",
+        "scan_qr_label": "QR-скан",
         "live_run_pill": "ЖИВИЙ ОБЛІК ЧАСУ",
         "live_run_sub": "Триває зміна • Вхід: {in}",
         "live_autoclose_pill": "АВТО-ЗАКРИТТЯ (+5Г)",
@@ -3019,6 +3033,10 @@
         "gate_btn_done": "انتهت الوردية ({out}) • بدء وردية الدعم",
         "live_wait_pill": "بانتظار بدء الوردية",
         "live_wait_sub": "امسح رمز QR عند البوابة لبدء احتساب الساعات الرسمي.",
+        "live_waiting_start_pill": "بانتظار بدء العداد",
+        "live_waiting_start_sub": "الدخول: {in} • يبدأ الاحتساب الساعة {start}",
+        "live_late_pill": "تأخير • قيد التشغيل",
+        "scan_qr_label": "مسح QR",
         "live_run_pill": "احتساب مباشر الآن",
         "live_run_sub": "الوردية قيد التشغيل • الدخول: {in}",
         "live_autoclose_pill": "إغلاق تلقائي (+5 ساعات)",
@@ -3252,6 +3270,10 @@
         "gate_btn_done": "Shaqadu Way Dhammaatay ({out}) • Bilow Taageero",
         "live_wait_pill": "SUGITAANKA SHAQADA",
         "live_wait_sub": "Baar QR-ka albaabka si aad u bilowdo xisaabinta rasmiga ah.",
+        "live_waiting_start_pill": "SUGITAANKA BILAABASHADA",
+        "live_waiting_start_sub": "Gelid: {in} • Saacaddu waxay bilaabmaysaa {start}",
+        "live_late_pill": "DAAH • SOCDA",
+        "scan_qr_label": "Baaritaanka QR",
         "live_run_pill": "XISAABIN TOOS AH",
         "live_run_sub": "Shaqo socota • Gelitaan: {in}",
         "live_autoclose_pill": "XIRITAAN TOOS AH (+5S)",
@@ -3492,53 +3514,99 @@
       };
     }
 
+    // Regla permanente de minutos en escaneos QR (NO aplica a horas cargadas desde Excel):
+    // <= 46 min sobrantes se descartan a la hora entera; > 46 min se mantienen y suman exactos (ej. 8h 47m -> 8h 47m)
+    function applyScanMinutesRule(totalMins) {
+      const mins = Math.max(0, Math.floor(Number(totalMins) || 0));
+      const wholeH = Math.floor(mins / 60);
+      const remM = mins % 60;
+      if (remM > 46) {
+        return {
+          effectiveMins: mins,
+          hours: Math.round((mins / 60.0) * 100) / 100,
+          hasExactMins: true,
+          label: wholeH + 'h ' + String(remM).padStart(2, '0') + 'm'
+        };
+      }
+      return {
+        effectiveMins: wholeH * 60,
+        hours: wholeH,
+        hasExactMins: false,
+        label: wholeH.toFixed(1) + ' hrs'
+      };
+    }
+
+    function formatTotalScanMinutes(totalMins) {
+      const mins = Math.max(0, Math.floor(Number(totalMins) || 0));
+      const wholeH = Math.floor(mins / 60);
+      const remM = mins % 60;
+      if (remM > 0) {
+        return wholeH + 'h ' + String(remM).padStart(2, '0') + 'm';
+      }
+      return wholeH.toFixed(1) + ' hrs';
+    }
+
+    // Ventana de entrada +/-30 min ligada estrictamente al horario de la semana ACTUAL (spec)
+    function resolveScanEntryRule(entryTimeStr, spec) {
+      const entMins = parseHmToMins(entryTimeStr);
+      if (entMins === null) {
+        return { mode: 'ON_TIME', isLate: false, lateMins: 0, deltaMins: 0, effectiveStart: spec.schedStart, effectiveStartMins: spec.schedStartMins };
+      }
+      const delta = wrapSignedDiffMins(entMins, spec.schedStartMins);
+      // Ventana 30 min ANTES (-30 <= delta <= 0): En espera de inicio; el cronómetro arranca a la hora oficial
+      if (delta >= -30 && delta <= 0) {
+        return { mode: 'WAITING_START', isLate: false, lateMins: 0, deltaMins: delta, effectiveStart: spec.schedStart, effectiveStartMins: spec.schedStartMins };
+      }
+      // Más de 30 min ANTES (delta < -30, ej. 1-2h antes): se evalúa y cuenta desde la hora real de entrada
+      if (delta < -30) {
+        return { mode: 'EARLY_AUTHORIZED', isLate: false, lateMins: 0, deltaMins: delta, effectiveStart: entryTimeStr, effectiveStartMins: entMins };
+      }
+      // Después del inicio (delta > 0, incl. ventana 30 min después): RETARDO y cuenta inmediatamente desde entrada real
+      return { mode: 'LATE', isLate: true, lateMins: delta, deltaMins: delta, effectiveStart: entryTimeStr, effectiveStartMins: entMins };
+    }
+
     function computeShiftHoursOnExit(entryTimeStr, exitTimeStr, spec, clampedEntryStr) {
-      const sMins = parseHmToMins(clampedEntryStr || entryTimeStr) ?? spec.schedStartMins;
+      const entryRule = resolveScanEntryRule(entryTimeStr, spec);
+      const sMins = parseHmToMins(clampedEntryStr || entryRule.effectiveStart) ?? entryRule.effectiveStartMins;
       const eMins = parseHmToMins(exitTimeStr);
-      if (eMins === null) return { hours: spec.scheduledHours, effectiveExit: exitTimeStr };
+      if (eMins === null) {
+        const fb = applyScanMinutesRule(spec.scheduledTotalMins);
+        return { hours: fb.hours, effectiveMins: fb.effectiveMins, effectiveExit: exitTimeStr, label: fb.label, hasExactMins: fb.hasExactMins };
+      }
 
       let diffMins = eMins - sMins;
       if (diffMins < 0) diffMins += 1440;
-
-      const lateMins = Math.max(0, wrapSignedDiffMins(sMins, spec.schedStartMins));
-      const expectedNetMins = Math.max(0, spec.scheduledTotalMins - lateMins);
-      const deltaPastSchedEnd = wrapSignedDiffMins(eMins, spec.schedEndMins);
-
+      // Si salió antes de la hora oficial de inicio tras entrar en ventana de espera
+      if (entryRule.mode === 'WAITING_START' && wrapSignedDiffMins(eMins, spec.schedStartMins) <= 0) {
+        return { hours: 0.0, effectiveMins: 0, effectiveExit: exitTimeStr, label: '0.0 hrs', hasExactMins: false };
+      }
       if (diffMins < 15) {
-        return { hours: 0.0, effectiveExit: exitTimeStr };
+        return { hours: 0.0, effectiveMins: 0, effectiveExit: exitTimeStr, label: '0.0 hrs', hasExactMins: false };
       }
-      if (deltaPastSchedEnd < 0) {
-        return { hours: Math.round((diffMins / 60.0) * 10) / 10, effectiveExit: exitTimeStr };
-      }
-      if (deltaPastSchedEnd < 30) {
-        return { hours: Math.round((expectedNetMins / 60.0) * 10) / 10, effectiveExit: spec.schedEnd };
-      }
-      // Se quedó >= 30 min tras el fin de turno: reconocer tiempo trabajado real completo (nunca capar a 8h)
-      return { hours: Math.round((diffMins / 60.0) * 10) / 10, effectiveExit: exitTimeStr };
+
+      const ruled = applyScanMinutesRule(diffMins);
+      return { hours: ruled.hours, effectiveMins: ruled.effectiveMins, effectiveExit: exitTimeStr, label: ruled.label, hasExactMins: ruled.hasExactMins };
     }
 
     function computeAutoCloseResult(entryTimeStr, spec) {
-      const entryMins = parseHmToMins(entryTimeStr) ?? spec.schedStartMins;
-      const lateMins = Math.max(0, wrapSignedDiffMins(entryMins, spec.schedStartMins));
+      const entryRule = resolveScanEntryRule(entryTimeStr, spec);
+      const lateMins = entryRule.lateMins;
       const autoCloseMins = Math.max(0, 480 - lateMins);
-      const hours = Math.round((autoCloseMins / 60.0) * 10) / 10;
+      const ruled = applyScanMinutesRule(autoCloseMins);
       const endTotal = (spec.schedStartMins + 480) % 1440;
       const exitTime = String(Math.floor(endTotal / 60)).padStart(2, '0') + ':' + String(endTotal % 60).padStart(2, '0');
-      return { hours, lateMins, exitTime };
+      return { hours: ruled.hours, effectiveMins: ruled.effectiveMins, label: ruled.label, lateMins, exitTime };
     }
 
     function computeClosedFallbackHours(user, spec) {
-      if (Number(user && user.horas_calculadas_hoy) > 0) return Number(user.horas_calculadas_hoy);
+      if (user && user.ultima_hora_entrada && user.ultima_hora_salida) {
+        const entryRule = resolveScanEntryRule(user.ultima_hora_entrada, spec);
+        return computeShiftHoursOnExit(user.ultima_hora_entrada, user.ultima_hora_salida, spec, user.hora_inicio_efectiva || entryRule.effectiveStart).hours;
+      }
       if (user && user.auto_cierre_5h) {
         return computeAutoCloseResult(user.ultima_hora_entrada || spec.schedStart, spec).hours;
       }
-      if (user && user.ultima_hora_entrada && user.ultima_hora_salida) {
-        const entM = parseHmToMins(user.ultima_hora_entrada);
-        const clampedStart = (entM !== null && wrapSignedDiffMins(entM, spec.schedStartMins) > 0)
-          ? user.ultima_hora_entrada
-          : spec.schedStart;
-        return computeShiftHoursOnExit(user.ultima_hora_entrada, user.ultima_hora_salida, spec, user.hora_inicio_efectiva || clampedStart).hours;
-      }
+      if (Number(user && user.horas_calculadas_hoy) > 0) return Number(user.horas_calculadas_hoy);
       return spec.scheduledHours;
     }
 
@@ -3576,7 +3644,7 @@
           }
         });
       }
-      AVAILABLE_MONTHS = baseMonths;
+      AVAILABLE_MONTHS = baseMonths.sort();
 
       const repKey = getReportMonthKey(currentUser);
       const preferred = (!isDespedido && AVAILABLE_MONTHS.includes(currentCalMonth)) ? currentCalMonth : repKey;
@@ -4379,6 +4447,7 @@
         selectedMonthIdx = newIdx;
         const monthKey = AVAILABLE_MONTHS[selectedMonthIdx];
         renderSelectedMonthHours();
+        updateLiveShiftCard();
         fetchMonthAttendanceIfAvailable(monthKey);
       }
     }
@@ -4448,25 +4517,86 @@
         diasList = currentUser.dias_trabajados_detalle || [];
       }
 
-      // Si hay turno activo hoy en el mes calendario en curso, reflejar la suma en vivo sin tope fijo a 8h (WEB-29)
-      const todayStr = getWarsawYmd();
-      const hasLiveEntry = (isActiveOrTodayShift(currentUser) && currentUser.ultima_hora_entrada && !currentUser.ultima_hora_salida);
-      if (hasLiveEntry && monthKey === currentCalMonth) {
-        const entryParts = currentUser.ultima_hora_entrada.split(':').map(Number);
-        const entryDate = new Date();
-        if (currentUser.ultimo_acceso_fecha) {
-          const [eY, eM, eD] = currentUser.ultimo_acceso_fecha.split('-').map(Number);
-          entryDate.setFullYear(eY, eM - 1, eD);
+      const hasExcelData = (totalHours > 0 || diasList.length > 0);
+      let isFromScanFallback = false;
+      let totalScanMins = 0;
+
+      // Prioridad 2: Si NO hay carga desde Excel para este mes, mostrar y sumar los escaneos propios desde /registro_asistencia/
+      if (!hasExcelData) {
+        const scanRecs = (currentUser._monthScanRecords && Array.isArray(currentUser._monthScanRecords[monthKey]))
+          ? currentUser._monthScanRecords[monthKey]
+          : [];
+        if (scanRecs.length > 0) {
+          isFromScanFallback = true;
+          const nowDate = new Date();
+          const todayYmd = getWarsawYmd(nowDate);
+          const scanLabelBase = dict.scan_qr_label || 'Escaneo QR';
+
+          diasList = scanRecs.map(rec => {
+            const dayNum = parseInt(String(rec.fecha || '').slice(8, 10), 10) || 1;
+            const isHyphen = rec.suffix === '-2' || rec.suffix === '-3';
+            const spec = getScheduledShiftSpec(currentUser, isHyphen, rec.horaEntrada);
+            const entryRule = resolveScanEntryRule(rec.horaEntrada, spec);
+            let hTrab = 0.0;
+            let effMins = 0;
+            let pillText = '0.0 hrs';
+            let stLabel = scanLabelBase + (isHyphen ? ' · Apoyo' : '');
+            let estadoDia = 'NORMAL';
+
+            if (rec.horaSalida && rec.horaSalida.trim().length > 0) {
+              const res = computeShiftHoursOnExit(rec.horaEntrada, rec.horaSalida, spec, entryRule.effectiveStart);
+              hTrab = res.hours;
+              effMins = res.effectiveMins;
+              pillText = res.label;
+              if (rec.status === 'RETARDO' || entryRule.isLate) {
+                stLabel = scanLabelBase + ' · Retardo';
+              } else if (rec.status === 'SALIDA_AUTOMATICA') {
+                stLabel = scanLabelBase + ' · Auto-cierre';
+              }
+            } else {
+              // Turno abierto: si es de hoy/activo, calcular según regla de espera o en curso
+              const isTodayOpen = (rec.fecha === todayYmd) || (currentUser.ultimo_acceso_doc_id && currentUser.ultimo_acceso_doc_id === rec.docId && isActiveOrTodayShift(currentUser, nowDate));
+              if (isTodayOpen) {
+                const rawDiffH = getElapsedHoursFromEntry(rec.fecha, entryRule.effectiveStart, nowDate);
+                if (entryRule.mode === 'WAITING_START' && rawDiffH < 0) {
+                  effMins = 0;
+                  hTrab = 0.0;
+                  pillText = '0.0 hrs';
+                  stLabel = (dict.live_waiting_start_pill || 'En espera de inicio') + ' (' + spec.schedStart + ')';
+                  estadoDia = 'POR_CONFIRMAR';
+                } else {
+                  const elapsedMins = Math.max(0, Math.floor(rawDiffH * 60));
+                  const ruled = applyScanMinutesRule(elapsedMins);
+                  effMins = ruled.effectiveMins;
+                  hTrab = ruled.hours;
+                  pillText = ruled.label;
+                  stLabel = entryRule.isLate ? (scanLabelBase + ' · Retardo (En curso)') : (scanLabelBase + ' · En curso');
+                }
+              } else {
+                stLabel = scanLabelBase + ' · Sin salida';
+                estadoDia = 'POR_CONFIRMAR';
+              }
+            }
+
+            totalScanMins += effMins;
+            return {
+              dia: dayNum,
+              hora_inicio: rec.horaEntrada || '--',
+              hora_fin: rec.horaSalida || '--',
+              horas_trabajadas: hTrab,
+              _pillText: pillText,
+              estado_dia: estadoDia,
+              estado_label: stLabel
+            };
+          });
+          totalHours = Math.round((totalScanMins / 60.0) * 100) / 100;
         }
-        entryDate.setHours(entryParts[0] || 0, entryParts[1] || 0, 0, 0);
-        const liveSec = Math.max(0, Math.floor((new Date().getTime() - entryDate.getTime()) / 1000));
-        const spec = getScheduledShiftSpec(currentUser, false, currentUser.ultima_hora_entrada);
-        const liveHours = Math.min(spec.scheduledHours, liveSec / 3600);
-        totalHours = parseFloat((totalHours + liveHours).toFixed(1));
       }
 
       const totalEl = document.getElementById('user-total-hours');
-      if (totalEl) totalEl.innerText = totalHours.toFixed(1) + ' hrs';
+      if (totalEl) {
+        totalEl.innerText = isFromScanFallback ? formatTotalScanMinutes(totalScanMins) : (totalHours.toFixed(1) + ' hrs');
+      }
 
       const daysBadge = document.getElementById('user-total-days-badge');
       if (daysBadge) {
@@ -4524,7 +4654,7 @@
               </div>
               <div class="hour-item-badge">
                 <span class="hour-pill" dir="ltr" style="background:${badgeBg}; color:${badgeColor}; white-space:nowrap;">
-                  ${hTrab.toFixed(1)} hrs
+                  ${d._pillText ? d._pillText : (hTrab.toFixed(1) + ' hrs')}
                 </span>
               </div>
             `;
@@ -7989,12 +8119,14 @@
                   value: { stringValue: normPesel }
                 }
               },
-              limit: 40
+              limit: 65
             }
           };
 
           const todayRecords = [];
           const yestRecords = [];
+          const monthScanMap = {};
+          const seenDocIds = new Set();
           const res = await fetch(queryUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -8006,6 +8138,8 @@
             const docs = (Array.isArray(arr) ? arr : []).filter(item => item.document).map(item => item.document);
             docs.forEach(data => {
               const docId = data.name ? data.name.split('/').pop() : '';
+              if (docId && seenDocIds.has(docId)) return;
+              if (docId) seenDocIds.add(docId);
               const fields = data.fields || {};
               const hEntrada = fields.horaEntrada?.stringValue || fields.hora_entrada?.stringValue || '';
               const hSalida = fields.horaSalida?.stringValue || fields.hora_salida?.stringValue || '';
@@ -8015,12 +8149,24 @@
               if (!hEntrada) return;
               const sfx = docId.endsWith('-3') ? '-3' : (docId.endsWith('-2') ? '-2' : '');
               const rec = { horaEntrada: hEntrada, horaSalida: hSalida, status: status, horasCalculadas: hCalc, docId: docId, fecha: docFecha, suffix: sfx };
+              if (docFecha && /^\d{4}-\d{2}-\d{2}$/.test(docFecha)) {
+                const mk = docFecha.slice(0, 7);
+                if (!monthScanMap[mk]) monthScanMap[mk] = [];
+                monthScanMap[mk].push(rec);
+              }
               if (docFecha === todayYmd) todayRecords.push(rec);
               else if (docFecha === yestYmd) yestRecords.push(rec);
             });
           }
 
           const sfxOrder = id => id.endsWith('-3') ? 2 : (id.endsWith('-2') ? 1 : 0);
+          Object.keys(monthScanMap).forEach(mk => {
+            monthScanMap[mk].sort((a, b) => {
+              if (a.fecha !== b.fecha) return a.fecha.localeCompare(b.fecha);
+              return sfxOrder(a.docId) - sfxOrder(b.docId);
+            });
+          });
+          user._monthScanRecords = monthScanMap;
           todayRecords.sort((a, b) => sfxOrder(a.docId) - sfxOrder(b.docId));
           yestRecords.sort((a, b) => sfxOrder(b.docId) - sfxOrder(a.docId));
 
@@ -8074,6 +8220,7 @@
             if (user === currentUser) {
               updateGateProfileButton();
               updateLiveShiftCard();
+              renderSelectedMonthHours();
             }
           } else {
             const prevUltAcceso = user.ultimo_acceso_historico_fecha || user.ultimo_acceso_fecha || '';
@@ -8090,6 +8237,7 @@
             if (user === currentUser) {
               updateGateProfileButton();
               updateLiveShiftCard();
+              renderSelectedMonthHours();
             }
           }
         } catch (e) {
@@ -8345,23 +8493,20 @@
           const effectiveTurno = spec.effectiveTurno;
           const schedStart = spec.schedStart;
 
-          // CLAMPING DE ENTRADA: Llegar antes no computa tiempo anticipado; si llega tarde descuenta desde su ingreso real
-          const scanMins = parseHmToMins(timeStr);
-          const isLate = (!isExit && scanMins !== null && wrapSignedDiffMins(scanMins, spec.schedStartMins) > 0);
+          // Ventana +/-30 min ligada a semana ACTUAL (resolveScanEntryRule) y regla >46 min en salida
+          const entryRuleIn = resolveScanEntryRule(timeStr, spec);
+          const isLate = (!isExit && entryRuleIn.isLate);
           const statusVal = isExit ? 'CONFIRMADO_SALIDA' : (isLate ? 'RETARDO' : 'A_TIEMPO');
           const horaInicioEfec = isExit
-            ? (currentUser.hora_inicio_efectiva || currentUser.ultima_hora_entrada || schedStart)
-            : (isLate ? timeStr : schedStart);
+            ? (currentUser.hora_inicio_efectiva || resolveScanEntryRule(currentUser.ultima_hora_entrada || schedStart, spec).effectiveStart)
+            : entryRuleIn.effectiveStart;
 
           let finalCalcHours = 0.0;
           let horaSalidaEfec = timeStr;
           if (isExit) {
             const entryActual = currentUser.ultima_hora_entrada || schedStart;
-            const entMins = parseHmToMins(entryActual);
-            const clampedStart = (entMins !== null && wrapSignedDiffMins(entMins, spec.schedStartMins) > 0)
-              ? entryActual
-              : schedStart;
-            const startComp = currentUser.hora_inicio_efectiva || clampedStart;
+            const entryRuleOut = resolveScanEntryRule(entryActual, spec);
+            const startComp = currentUser.hora_inicio_efectiva || entryRuleOut.effectiveStart;
             const resHours = computeShiftHoursOnExit(entryActual, timeStr, spec, startComp);
             finalCalcHours = resHours.hours;
             horaSalidaEfec = resHours.effectiveExit;
@@ -8666,26 +8811,52 @@
       let cardBorder = 'border:1px solid #334155;';
       let bgGrad = 'background:linear-gradient(135deg, #0f172a 0%, #1e293b 100%);';
 
+      let isWaitingForOfficialStart = false;
       if (hasEntry && !hasExit) {
-        const diffHours = getElapsedHoursFromEntry(currentUser.ultimo_acceso_fecha || todayYmd, currentUser.ultima_hora_entrada || spec.schedStart, nowDate);
+        const entryRule = resolveScanEntryRule(currentUser.ultima_hora_entrada || spec.schedStart, spec);
+        const diffHours = getElapsedHoursFromEntry(currentUser.ultimo_acceso_fecha || todayYmd, entryRule.effectiveStart, nowDate);
         const warsawSec = parseInt(getWarsawDateTimeStr(nowDate).slice(-2), 10) || 0;
-        elapsedSec = Math.max(0, Math.floor(diffHours * 3600) + warsawSec);
-        statusPill = '🟢 ' + (dict.live_run_pill || 'CÓMPUTO EN TIEMPO REAL');
-        statusColor = '#4ade80';
-        dotColor = '#22c55e';
-        subMsg = (dict.live_run_sub || 'Cómputo en curso • Entrada: {in}').replace('{in}', currentUser.ultima_hora_entrada);
-        cardBorder = 'border:1.5px solid #3b82f6; box-shadow:0 8px 24px rgba(37,99,235,0.25); animation:liveShiftGlow 3s infinite ease-in-out;';
-        bgGrad = 'background:linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);';
 
-        if (elapsedSec >= (baseH + 5) * 3600) {
-          const autoRes = computeAutoCloseResult(currentUser.ultima_hora_entrada || spec.schedStart, spec);
-          statusPill = '🔒 ' + (dict.live_autoclose_pill || 'JORNADA CERRADA (+5h AUTO)');
-          statusColor = '#f59e0b';
-          dotColor = '#d97706';
-          subMsg = (dict.live_autoclose_sub || 'Auto-cierre (+5h tras fin de turno: {h}h asignadas)').replace('{h}', autoRes.hours.toFixed(1));
-          cardBorder = 'border:1.5px solid #d97706;';
-          bgGrad = 'background:linear-gradient(135deg, #0f172a 0%, #78350f 100%);';
-          elapsedSec = Math.round(autoRes.hours * 3600);
+        if (entryRule.mode === 'WAITING_START' && diffHours < 0) {
+          // Escaneó dentro de la ventana de 30 min antes: el cronómetro NO inicia hasta la hora oficial
+          isWaitingForOfficialStart = true;
+          elapsedSec = 0;
+          statusPill = '⏳ ' + (dict.live_waiting_start_pill || 'EN ESPERA DE INICIO');
+          statusColor = '#fbbf24';
+          dotColor = '#f59e0b';
+          subMsg = (dict.live_waiting_start_sub || 'Entrada: {in} • El cronómetro inicia a las {start}')
+            .replace('{in}', currentUser.ultima_hora_entrada)
+            .replace('{start}', spec.schedStart);
+          cardBorder = 'border:1.5px solid #f59e0b;';
+          bgGrad = 'background:linear-gradient(135deg, #0f172a 0%, #451a03 100%);';
+        } else {
+          elapsedSec = Math.max(0, Math.floor(diffHours * 3600) + warsawSec);
+          if (entryRule.mode === 'LATE') {
+            statusPill = '⏱️ ' + (dict.live_late_pill || 'RETARDO • EN CURSO');
+            statusColor = '#fb923c';
+            dotColor = '#f97316';
+            subMsg = (dict.live_run_sub || 'Cómputo en curso • Entrada: {in}').replace('{in}', currentUser.ultima_hora_entrada);
+            cardBorder = 'border:1.5px solid #f97316; box-shadow:0 8px 24px rgba(249,115,22,0.22);';
+            bgGrad = 'background:linear-gradient(135deg, #0f172a 0%, #7c2d12 100%);';
+          } else {
+            statusPill = '🟢 ' + (dict.live_run_pill || 'CÓMPUTO EN TIEMPO REAL');
+            statusColor = '#4ade80';
+            dotColor = '#22c55e';
+            subMsg = (dict.live_run_sub || 'Cómputo en curso • Entrada: {in}').replace('{in}', currentUser.ultima_hora_entrada);
+            cardBorder = 'border:1.5px solid #3b82f6; box-shadow:0 8px 24px rgba(37,99,235,0.25); animation:liveShiftGlow 3s infinite ease-in-out;';
+            bgGrad = 'background:linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);';
+          }
+
+          if (elapsedSec >= (baseH + 5) * 3600) {
+            const autoRes = computeAutoCloseResult(currentUser.ultima_hora_entrada || spec.schedStart, spec);
+            statusPill = '🔒 ' + (dict.live_autoclose_pill || 'JORNADA CERRADA (+5h AUTO)');
+            statusColor = '#f59e0b';
+            dotColor = '#d97706';
+            subMsg = (dict.live_autoclose_sub || 'Auto-cierre (+5h tras fin de turno: {h}h asignadas)').replace('{h}', autoRes.hours.toFixed(1));
+            cardBorder = 'border:1.5px solid #d97706;';
+            bgGrad = 'background:linear-gradient(135deg, #0f172a 0%, #78350f 100%);';
+            elapsedSec = Math.round(autoRes.hours * 3600);
+          }
         }
       } else if (hasExit) {
         const finalClosedH = computeClosedFallbackHours(currentUser, spec);
