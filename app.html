@@ -3601,7 +3601,16 @@
     function computeClosedFallbackHours(user, spec) {
       if (user && user.ultima_hora_entrada && user.ultima_hora_salida) {
         const entryRule = resolveScanEntryRule(user.ultima_hora_entrada, spec);
-        return computeShiftHoursOnExit(user.ultima_hora_entrada, user.ultima_hora_salida, spec, user.hora_inicio_efectiva || entryRule.effectiveStart).hours;
+        // Nunca confiar en hora_inicio_efectiva obsoleta si difiere >30 min de la entrada real (evita falsos 4.2h)
+        let safeStart = entryRule.effectiveStart;
+        if (user.hora_inicio_efectiva) {
+          const entM = parseHmToMins(user.ultima_hora_entrada);
+          const efM = parseHmToMins(user.hora_inicio_efectiva);
+          if (entM !== null && efM !== null && Math.abs(wrapSignedDiffMins(efM, entM)) <= 30) {
+            safeStart = user.hora_inicio_efectiva;
+          }
+        }
+        return computeShiftHoursOnExit(user.ultima_hora_entrada, user.ultima_hora_salida, spec, safeStart).hours;
       }
       if (user && user.auto_cierre_5h) {
         return computeAutoCloseResult(user.ultima_hora_entrada || spec.schedStart, spec).hours;
@@ -4517,85 +4526,170 @@
         diasList = currentUser.dias_trabajados_detalle || [];
       }
 
-      const hasExcelData = (totalHours > 0 || diasList.length > 0);
-      let isFromScanFallback = false;
-      let totalScanMins = 0;
+      // Fusión DÍA POR DÍA: los días con datos en Excel mandan exactos; los días SIN datos en Excel
+      // se completan automáticamente desde /registro_asistencia/ aplicando las normas (±30 min y <=46/>46 min)
+      const isExcelDayPopulated = (d) => {
+        if (!d) return false;
+        const h = parseFloat(d.horas_trabajadas ?? d.horasTrabajadas ?? 0) || 0;
+        const hi = String(d.hora_inicio || d.horaInicio || '').trim();
+        const hf = String(d.hora_fin || d.horaFin || '').trim();
+        const st = String(d.estado_dia || d.estado || 'NORMAL').toUpperCase();
+        const hasTimes = (hi && hi !== '--' && hi !== '00:00') || (hf && hf !== '--' && hf !== '00:00');
+        const hasIncident = ['INCAPACIDAD_MEDICA', 'AUSENCIA_AUTORIZADA', 'NO_AUTORIZADO', 'PENALIZACION', 'POR_CONFIRMAR'].includes(st);
+        return h > 0 || hasTimes || hasIncident;
+      };
 
-      // Prioridad 2: Si NO hay carga desde Excel para este mes, mostrar y sumar los escaneos propios desde /registro_asistencia/
-      if (!hasExcelData) {
-        const scanRecs = (currentUser._monthScanRecords && Array.isArray(currentUser._monthScanRecords[monthKey]))
-          ? currentUser._monthScanRecords[monthKey]
-          : [];
-        if (scanRecs.length > 0) {
-          isFromScanFallback = true;
-          const nowDate = new Date();
-          const todayYmd = getWarsawYmd(nowDate);
-          const scanLabelBase = dict.scan_qr_label || 'Escaneo QR';
+      const inferHistoricalShiftSpec = (rec, baseSpec) => {
+        const entM = parseHmToMins(rec.horaEntrada);
+        if (entM === null) return { spec: baseSpec, shiftedWeek: false };
+        const diffFromBase = Math.abs(wrapSignedDiffMins(entM, baseSpec.schedStartMins));
+        if (diffFromBase <= 90) {
+          return { spec: baseSpec, shiftedWeek: false };
+        }
+        // El escaneo corresponde a una semana con turno distinto: inferir inicio oficial más cercano (06:00, 12:00, 14:00, 22:00)
+        const candidates = [
+          { t: '1', s: '06:00', e: '14:00', sm: 360, em: 840 },
+          { t: '2', s: '12:00', e: '22:00', sm: 720, em: 1320 },
+          { t: '2', s: '14:00', e: '22:00', sm: 840, em: 1320 },
+          { t: '3', s: '22:00', e: '06:00', sm: 1320, em: 360 }
+        ];
+        let best = candidates[0];
+        let bestAbs = 9999;
+        candidates.forEach(c => {
+          const dAbs = Math.abs(wrapSignedDiffMins(entM, c.sm));
+          if (dAbs < bestAbs) { bestAbs = dAbs; best = c; }
+        });
+        return {
+          shiftedWeek: true,
+          spec: {
+            effectiveTurno: best.t,
+            schedStart: best.s,
+            schedEnd: best.e,
+            schedStartMins: best.sm,
+            schedEndMins: best.em,
+            scheduledTotalMins: baseSpec.scheduledTotalMins,
+            scheduledHours: baseSpec.scheduledHours
+          }
+        };
+      };
 
-          diasList = scanRecs.map(rec => {
-            const dayNum = parseInt(String(rec.fecha || '').slice(8, 10), 10) || 1;
-            const isHyphen = rec.suffix === '-2' || rec.suffix === '-3';
-            const spec = getScheduledShiftSpec(currentUser, isHyphen, rec.horaEntrada);
-            const entryRule = resolveScanEntryRule(rec.horaEntrada, spec);
-            let hTrab = 0.0;
-            let effMins = 0;
-            let pillText = '0.0 hrs';
-            let stLabel = scanLabelBase + (isHyphen ? ' · Apoyo' : '');
-            let estadoDia = 'NORMAL';
+      const excelFilledDays = new Set();
+      let excelTotalMins = 0;
+      const mergedRows = [];
+      (diasList || []).forEach(d => {
+        const dayNum = parseInt(d.dia, 10);
+        if (isExcelDayPopulated(d)) {
+          if (!isNaN(dayNum)) excelFilledDays.add(dayNum);
+          excelTotalMins += Math.round((parseFloat(d.horas_trabajadas ?? d.horasTrabajadas ?? 0) || 0) * 60);
+          mergedRows.push(d);
+        } else {
+          mergedRows.push(d);
+        }
+      });
 
-            if (rec.horaSalida && rec.horaSalida.trim().length > 0) {
-              const res = computeShiftHoursOnExit(rec.horaEntrada, rec.horaSalida, spec, entryRule.effectiveStart);
-              hTrab = res.hours;
-              effMins = res.effectiveMins;
-              pillText = res.label;
-              if (rec.status === 'RETARDO' || entryRule.isLate) {
-                stLabel = scanLabelBase + ' · Retardo';
-              } else if (rec.status === 'SALIDA_AUTOMATICA') {
-                stLabel = scanLabelBase + ' · Auto-cierre';
+      const scanRecs = (currentUser._monthScanRecords && Array.isArray(currentUser._monthScanRecords[monthKey]))
+        ? currentUser._monthScanRecords[monthKey]
+        : [];
+      let addedScanMins = 0;
+      let usedAnyScan = false;
+
+      if (scanRecs.length > 0) {
+        const nowDate = new Date();
+        const todayYmd = getWarsawYmd(nowDate);
+        const scanLabelBase = dict.scan_qr_label || 'Escaneo QR';
+
+        scanRecs.forEach(rec => {
+          const dayNum = parseInt(String(rec.fecha || '').slice(8, 10), 10) || 1;
+          // Si este día YA tiene carga desde Excel, prevalece el Excel exacto
+          if (excelFilledDays.has(dayNum)) return;
+
+          usedAnyScan = true;
+          const isHyphen = rec.suffix === '-2' || rec.suffix === '-3';
+          const baseSpec = getScheduledShiftSpec(currentUser, isHyphen, rec.horaEntrada);
+          const histInfo = inferHistoricalShiftSpec(rec, baseSpec);
+          const spec = histInfo.spec;
+          const entryRule = resolveScanEntryRule(rec.horaEntrada, spec);
+          const isTrueLate = histInfo.shiftedWeek ? (rec.status === 'RETARDO') : (rec.status === 'RETARDO' || entryRule.isLate);
+
+          let hTrab = 0.0;
+          let effMins = 0;
+          let pillText = '0.0 hrs';
+          let stLabel = scanLabelBase + (isHyphen ? ' · Apoyo' : '');
+          let estadoDia = 'NORMAL';
+
+          if (rec.horaSalida && rec.horaSalida.trim().length > 0) {
+            const res = computeShiftHoursOnExit(rec.horaEntrada, rec.horaSalida, spec, entryRule.effectiveStart);
+            hTrab = res.hours;
+            effMins = res.effectiveMins;
+            pillText = res.label;
+            if (rec.status === 'SALIDA_AUTOMATICA') {
+              stLabel = scanLabelBase + ' · Auto-cierre';
+            } else if (isTrueLate) {
+              stLabel = scanLabelBase + ' · Retardo';
+            }
+          } else {
+            const isTodayOpen = (rec.fecha === todayYmd) || (currentUser.ultimo_acceso_doc_id && currentUser.ultimo_acceso_doc_id === rec.docId && isActiveOrTodayShift(currentUser, nowDate));
+            if (isTodayOpen) {
+              const rawDiffH = getElapsedHoursFromEntry(rec.fecha, entryRule.effectiveStart, nowDate);
+              if (entryRule.mode === 'WAITING_START' && rawDiffH < 0) {
+                effMins = 0;
+                hTrab = 0.0;
+                pillText = '0.0 hrs';
+                stLabel = (dict.live_waiting_start_pill || 'En espera de inicio') + ' (' + spec.schedStart + ')';
+                estadoDia = 'POR_CONFIRMAR';
+              } else {
+                const elapsedMins = Math.max(0, Math.floor(rawDiffH * 60));
+                const ruled = applyScanMinutesRule(elapsedMins);
+                effMins = ruled.effectiveMins;
+                hTrab = ruled.hours;
+                pillText = ruled.label;
+                stLabel = isTrueLate ? (scanLabelBase + ' · Retardo (En curso)') : (scanLabelBase + ' · En curso');
               }
             } else {
-              // Turno abierto: si es de hoy/activo, calcular según regla de espera o en curso
-              const isTodayOpen = (rec.fecha === todayYmd) || (currentUser.ultimo_acceso_doc_id && currentUser.ultimo_acceso_doc_id === rec.docId && isActiveOrTodayShift(currentUser, nowDate));
-              if (isTodayOpen) {
-                const rawDiffH = getElapsedHoursFromEntry(rec.fecha, entryRule.effectiveStart, nowDate);
-                if (entryRule.mode === 'WAITING_START' && rawDiffH < 0) {
-                  effMins = 0;
-                  hTrab = 0.0;
-                  pillText = '0.0 hrs';
-                  stLabel = (dict.live_waiting_start_pill || 'En espera de inicio') + ' (' + spec.schedStart + ')';
-                  estadoDia = 'POR_CONFIRMAR';
-                } else {
-                  const elapsedMins = Math.max(0, Math.floor(rawDiffH * 60));
-                  const ruled = applyScanMinutesRule(elapsedMins);
-                  effMins = ruled.effectiveMins;
-                  hTrab = ruled.hours;
-                  pillText = ruled.label;
-                  stLabel = entryRule.isLate ? (scanLabelBase + ' · Retardo (En curso)') : (scanLabelBase + ' · En curso');
-                }
-              } else {
-                stLabel = scanLabelBase + ' · Sin salida';
-                estadoDia = 'POR_CONFIRMAR';
-              }
+              stLabel = scanLabelBase + ' · Sin salida';
+              estadoDia = 'POR_CONFIRMAR';
             }
+          }
 
-            totalScanMins += effMins;
-            return {
-              dia: dayNum,
-              hora_inicio: rec.horaEntrada || '--',
-              hora_fin: rec.horaSalida || '--',
-              horas_trabajadas: hTrab,
-              _pillText: pillText,
-              estado_dia: estadoDia,
-              estado_label: stLabel
-            };
-          });
-          totalHours = Math.round((totalScanMins / 60.0) * 100) / 100;
+          addedScanMins += effMins;
+          const scanRow = {
+            dia: dayNum,
+            hora_inicio: rec.horaEntrada || '--',
+            hora_fin: rec.horaSalida || '--',
+            horas_trabajadas: hTrab,
+            _pillText: pillText,
+            estado_dia: estadoDia,
+            estado_label: stLabel
+          };
+
+          // Reemplazar fila vacía de Excel del mismo día si existía (solo para turno principal sin sufijo)
+          const emptyIdx = (!isHyphen) ? mergedRows.findIndex(r => parseInt(r.dia, 10) === dayNum && !isExcelDayPopulated(r)) : -1;
+          if (emptyIdx >= 0) {
+            mergedRows[emptyIdx] = scanRow;
+          } else {
+            mergedRows.push(scanRow);
+          }
+        });
+      }
+
+      if (usedAnyScan) {
+        mergedRows.sort((a, b) => (parseInt(a.dia, 10) || 0) - (parseInt(b.dia, 10) || 0));
+        diasList = mergedRows;
+        if (excelFilledDays.size === 0) {
+          totalHours = Math.round((addedScanMins / 60.0) * 100) / 100;
+        } else {
+          const baseExcelH = totalHours > 0 ? totalHours : (excelTotalMins / 60.0);
+          totalHours = Math.round((baseExcelH + (addedScanMins / 60.0)) * 100) / 100;
         }
       }
 
       const totalEl = document.getElementById('user-total-hours');
       if (totalEl) {
-        totalEl.innerText = isFromScanFallback ? formatTotalScanMinutes(totalScanMins) : (totalHours.toFixed(1) + ' hrs');
+        if (usedAnyScan && excelFilledDays.size === 0) {
+          totalEl.innerText = formatTotalScanMinutes(addedScanMins);
+        } else {
+          totalEl.innerText = totalHours.toFixed(1) + ' hrs';
+        }
       }
 
       const daysBadge = document.getElementById('user-total-days-badge');
@@ -8039,6 +8133,10 @@
       document.getElementById('btn-logout').classList.add('hidden');
       document.getElementById('screen-login').classList.remove('hidden');
       document.getElementById('login-pin').value = '';
+      if (typeof switchTab === 'function') {
+        const profBtn = document.querySelector('#bottom-nav .nav-item');
+        switchTab('profile', profBtn || null);
+      }
     }
 
     let lastFirestoreSyncTimestamp = 0;
@@ -8143,12 +8241,13 @@
               const fields = data.fields || {};
               const hEntrada = fields.horaEntrada?.stringValue || fields.hora_entrada?.stringValue || '';
               const hSalida = fields.horaSalida?.stringValue || fields.hora_salida?.stringValue || '';
+              const hInicioEf = fields.horaInicioEfectiva?.stringValue || '';
               const status = fields.status?.stringValue || '';
               const hCalc = Number(fields.horasCalculadas?.doubleValue ?? fields.horas_calculadas?.doubleValue ?? fields.horasTrabajadas?.doubleValue ?? fields.horas_trabajadas?.doubleValue ?? 0) || 0;
               const docFecha = fields.fecha?.stringValue || (docId.length >= 10 ? docId.slice(0, 10) : '');
               if (!hEntrada) return;
               const sfx = docId.endsWith('-3') ? '-3' : (docId.endsWith('-2') ? '-2' : '');
-              const rec = { horaEntrada: hEntrada, horaSalida: hSalida, status: status, horasCalculadas: hCalc, docId: docId, fecha: docFecha, suffix: sfx };
+              const rec = { horaEntrada: hEntrada, horaSalida: hSalida, horaInicioEfectiva: hInicioEf, status: status, horasCalculadas: hCalc, docId: docId, fecha: docFecha, suffix: sfx };
               if (docFecha && /^\d{4}-\d{2}-\d{2}$/.test(docFecha)) {
                 const mk = docFecha.slice(0, 7);
                 if (!monthScanMap[mk]) monthScanMap[mk] = [];
@@ -8211,6 +8310,7 @@
             user.ultimo_acceso_fecha = remoteRecord.fecha;
             user.ultimo_acceso_doc_id = remoteRecord.docId;
             user.ultima_hora_entrada = remoteRecord.horaEntrada;
+            user.hora_inicio_efectiva = remoteRecord.horaInicioEfectiva || '';
             user.ultima_hora_salida = remoteRecord.horaSalida || '';
             user.auto_cierre_5h = (remoteRecord.status === 'SALIDA_AUTOMATICA');
             if (remoteRecord.horasCalculadas > 0) user.horas_calculadas_hoy = remoteRecord.horasCalculadas;
@@ -8227,6 +8327,7 @@
             user.ultimo_acceso_fecha = '';
             user.ultimo_acceso_doc_id = '';
             user.ultima_hora_entrada = '';
+            user.hora_inicio_efectiva = '';
             user.ultima_hora_salida = '';
             user.horas_calculadas_hoy = 0;
             user.auto_cierre_5h = false;
